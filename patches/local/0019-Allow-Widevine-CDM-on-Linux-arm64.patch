@@ -1,0 +1,27 @@
+Allow the Widevine library CDM on Linux arm64 (and arm).
+
+Upstream only lists linux/x64 in library_widevine_cdm_available, so on
+arm64 the whole CDM registration/loading code is compiled out even with
+enable_widevine=true. Same approach as the Arch Linux ARM / Fedora
+(Asahi) chromium packages, which is what makes widevine-installer work
+there.
+
+Use together with GN args:
+  enable_widevine = true
+  bundle_widevine_cdm = true
+and place the CDM from widevine-installer (/var/lib/widevine) at:
+  third_party/widevine/cdm/linux/arm64/libwidevinecdm.so
+  third_party/widevine/cdm/linux/arm64/manifest.json
+
+--- a/third_party/widevine/cdm/widevine.gni
++++ b/third_party/widevine/cdm/widevine.gni
+@@ -27,7 +27,8 @@ if (is_chromeos && !is_chromeos_device) {
+ library_widevine_cdm_available =
+     (is_chromeos &&
+      (target_cpu == "x64" || target_cpu == "arm" || target_cpu == "arm64")) ||
+-    (target_os == "linux" && target_cpu == "x64") ||
++    (target_os == "linux" &&
++     (target_cpu == "x64" || target_cpu == "arm" || target_cpu == "arm64")) ||
+     (target_os == "mac" && (target_cpu == "x64" || target_cpu == "arm64")) ||
+     (target_os == "win" &&
+      (target_cpu == "x86" || target_cpu == "x64" || target_cpu == "arm64"))

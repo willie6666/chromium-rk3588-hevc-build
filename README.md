@@ -3,10 +3,11 @@
 Chromium 148.0.7778.263 built **natively on-device** for the NanoPi M6
 (RK3588S, 32 GB RAM, FriendlyElec Ubuntu 24.04, kernel 6.1.141), with the
 16 V4L2/MPP patches from
-[JeffyCN/meta-rockchip](https://github.com/JeffyCN/meta-rockchip) plus two
+[JeffyCN/meta-rockchip](https://github.com/JeffyCN/meta-rockchip) plus three
 additional local patches that fix the **stateful HEVC decoding gap** in that
-patch set. HEVC playback through the Rockchip MPP hardware decoder is
-verified working.
+patch set and enable **Widevine DRM on arm64**. HEVC playback through the
+Rockchip MPP hardware decoder, Widevine (EME) and WebGPU (GLES compat) are
+all verified working.
 
 The stock FriendlyElec Chromium 143 renders fine on the GPU but cannot play
 HEVC at all: it was built without `proprietary_codecs`, and both upstream
@@ -16,7 +17,8 @@ entries described below.
 ## Summary of results
 
 - Output: `chromium-148.0.7778.263/out/Release`, packaged into a portable
-  directory (~388 MB) launched via the `chromium-rk` wrapper in this repo.
+  directory (~400 MB incl. the Widevine CDM) launched via the `chromium-rk`
+  wrapper in this repo.
 - HEVC verification log (GPU process):
   ```
   InitializeBackend(): Using a stateful API for profile: hevc main and fourcc: HEVC
@@ -26,6 +28,12 @@ entries described below.
 - Decode chain: Chromium `V4L2VideoDecoder` (stateful backend) → dlopen
   `/usr/lib64/libv4l2.so` (Rockchip libv4l 1.26.1-5rockchip-r6) →
   `libv4l-rkmpp` plugin 1.8.0 → MPP → `/dev/mpp_service`.
+- Widevine DRM: `requestMediaKeySystemAccess('com.widevine.alpha')` resolves;
+  `chrome://components` shows WidevineCdm 4.10.2662.3 (see the Widevine
+  section — upstream compiles the whole CDM path out on linux/arm64).
+- WebGPU: compute + render working through Dawn's OpenGLES backend in
+  compatibility mode (see the WebGPU section — `about:gpu` alone is
+  misleading here).
 
 ## The HEVC gap in the JeffyCN patch set (core contribution of this repo)
 
@@ -132,9 +140,16 @@ tar xf chromium-148.0.7778.263.tar.xz && cd chromium-148.0.7778.263
 for p in ../patches/jeffycn/*.patch; do patch -p1 < "$p"; done
 patch -p1 < ../patches/local/0017-Support-stateful-HEVC-decoding.patch
 patch -p1 < ../patches/local/0018-Disable-HEVC-Main10.patch
+patch -p1 < ../patches/local/0019-Allow-Widevine-CDM-on-Linux-arm64.patch
 patch -p1 < ../patches/local/clang22-compat.patch
-# (All three local patches are real diffs, verified to apply cleanly on top
+# (All local patches are real diffs, verified to apply cleanly on top
 #  of the tarball + JeffyCN baseline.)
+
+# 2b. Widevine CDM to be bundled (from widevine-installer; see the Widevine
+#     section). Skip by removing bundle_widevine_cdm=true from args.gn.
+mkdir -p third_party/widevine/cdm/linux/arm64
+cp /var/lib/widevine/libwidevinecdm.so /var/lib/widevine/manifest.json \
+   third_party/widevine/cdm/linux/arm64/
 
 # 3. Sysroot and host tool replacement (see the table above)
 build/linux/sysroot_scripts/install-sysroot.py --arch=arm64
@@ -146,22 +161,32 @@ gn gen out/Release
 
 # 5. Build (~4200+ targets locally; do not use %P in NINJA_STATUS, ninja
 #    1.11 does not support it)
-ninja -C out/Release chrome
+ninja -C out/Release chrome chrome_sandbox
 ```
 
 Key `args.gn` settings: `proprietary_codecs=true` +
 `ffmpeg_branding="Chrome"` (this enables `ENABLE_PLATFORM_HEVC` /
 `ENABLE_HEVC_PARSER_AND_HW_DECODER`), `use_v4l2_codec=true` +
-`use_v4lplugin=true`, `use_vaapi=false`.
+`use_v4lplugin=true`, `use_vaapi=false`, and for DRM
+`enable_widevine=true` + `bundle_widevine_cdm=true` (only effective with
+patch 0019, see the Widevine section).
 
 ## Packaging and running
 
 Take from `out/Release`: `chrome` (run through `llvm-strip`),
-`chrome_crashpad_handler`, `chrome-sandbox`, `icudtl.dat`, `resources.pak`,
+`chrome_crashpad_handler`, `icudtl.dat`, `resources.pak`,
 `chrome_100/200_percent.pak`, `v8_context_snapshot.bin`, `libEGL.so`,
 `libGLESv2.so`, `libvk_swiftshader.so`, `libvulkan.so.1`,
 `vk_swiftshader_icd.json`, `libqt5_shim.so`, `libqt6_shim.so`, `locales/`,
-and put the `chromium-rk` launcher from this repo in the same directory.
+the whole `WidevineCdm/` directory (bundled CDM), and
+`chrome_sandbox` — note the underscore: ninja names the SUID helper
+`chrome_sandbox`, but at runtime chrome looks for **`chrome-sandbox`** next
+to the binary, so rename it while copying (`04-package.sh` does). Then put
+the `chromium-rk` launcher from this repo in the same directory.
+
+The SUID helper is only a fallback: on kernels that allow unprivileged user
+namespaces (the FriendlyElec 6.1 kernel does) chrome uses the namespace
+sandbox and never touches `chrome-sandbox`, so the package works without it.
 
 The launcher flags mirror FriendlyElec's `/etc/chromium.org/` defaults:
 Wayland ozone, ANGLE gles-egl, the `AcceleratedVideoDecoder` feature set,
@@ -230,6 +255,83 @@ subsequent 8-bit hardware decoding keeps working.
 True 10-bit hardware decoding would require NV15 output plus RGA conversion
 in the plugin, which upstream has not implemented (future work).
 
+## Widevine DRM on arm64 (Netflix, Spotify, …)
+
+`enable_widevine=true` alone does **nothing** on linux/arm64, and neither
+does dropping a `WidevineCdm` directory (or symlink to
+`/var/lib/widevine/WidevineCdm`) next to the binary. The reason is in
+`third_party/widevine/cdm/widevine.gni`: `library_widevine_cdm_available`
+only lists **x64** for `target_os == "linux"`, so on arm64 both
+`BUNDLE_WIDEVINE_CDM` and `ENABLE_WIDEVINE_CDM_COMPONENT` end up `0` and the
+entire CDM discovery/registration code
+(`chrome/common/media/cdm_registration.cc`) is compiled out — there is no
+code left that could ever look for that directory.
+
+The fix, `patches/local/0019-Allow-Widevine-CDM-on-Linux-arm64.patch`, adds
+`arm`/`arm64` to the linux line (the same approach Arch Linux ARM and Fedora
+Asahi ship, which is why widevine-installer "just works" there), combined
+with two `args.gn` lines:
+
+```
+enable_widevine = true
+bundle_widevine_cdm = true
+```
+
+The CDM binary itself is Google's ChromeOS arm64 build (4.10.2662.3,
+CDM interface 10 — Chromium 148 supports interfaces 10/11), fetched by
+[widevine-installer](https://github.com/AsahiLinux/widevine-installer) into
+`/var/lib/widevine`. `02-prepare-source.sh` copies it to
+`third_party/widevine/cdm/linux/arm64/{libwidevinecdm.so,manifest.json}`,
+and ninja then bundles it as:
+
+```
+out/Release/WidevineCdm/
+├── LICENSE
+├── manifest.json
+└── _platform_specific/linux_arm64/libwidevinecdm.so
+```
+
+At runtime the bundled CDM is simply the `WidevineCdm/` directory next to
+the `chrome` binary, so the packaged browser carries its own CDM — no
+symlinks, no per-user setup. When widevine-installer ships a newer CDM,
+either re-copy + rebuild, or just overwrite
+`<install>/WidevineCdm/_platform_specific/linux_arm64/libwidevinecdm.so`
+(and `manifest.json`) in place.
+
+Verify: `chrome://components` must list `WidevineCdm - 4.10.2662.3`, or run
+a headless probe (EME needs a secure context — `file://` qualifies,
+plain `http://` does not):
+
+```bash
+cat > /tmp/eme.html <<'EOF'
+<script>
+navigator.requestMediaKeySystemAccess('com.widevine.alpha', [{
+  initDataTypes: ['cenc'],
+  videoCapabilities: [{contentType: 'video/mp4; codecs="avc1.42E01E"'}]
+}]).then(a => document.title = 'WIDEVINE_OK',
+         e => document.title = 'WIDEVINE_FAIL:' + e.name);
+</script>
+EOF
+./chrome --headless=new --disable-gpu --user-data-dir=/tmp/emeprofile \
+  --virtual-time-budget=8000 --dump-dom file:///tmp/eme.html | grep -o 'WIDEVINE_[A-Z_]*'
+```
+
+## WebGPU (Dawn OpenGLES compat)
+
+`about:gpu` reports WebGPU as "Hardware accelerated", but
+`navigator.gpu.requestAdapter()` returns `null`: on Linux Chromium forces
+the WebGPU backend to Null whenever Skia runs on GL
+(`gpu/command_buffer/service/webgpu_decoder_impl.cc`), and the Mali g24p0
+blob ships no Vulkan entry points, so the Vulkan path can never work either.
+The only functional route is Dawn's OpenGLES backend through ANGLE in
+compatibility mode, which the launcher enables:
+
+```
+--use-webgpu-adapter=opengles --force-webgpu-compat
+```
+
+Verified working for both compute and render pipelines.
+
 ## Installing as the system browser + desktop shortcut
 
 The repo ships `chromium-rk.desktop` (icon name `chromium-rk`; the icons
@@ -239,8 +341,9 @@ packaging script places them in `icons/`). To install:
 
 ```bash
 sudo cp -r <package-dir> /opt/chromium-rk
+# Optional (only needed on kernels without unprivileged user namespaces):
 sudo chown root:root /opt/chromium-rk/chrome-sandbox
-sudo chmod 4755 /opt/chromium-rk/chrome-sandbox          # enables the full sandbox
+sudo chmod 4755 /opt/chromium-rk/chrome-sandbox
 sudo ln -sf /opt/chromium-rk/chromium-rk /usr/local/bin/chromium-rk
 sudo cp /opt/chromium-rk/chromium-rk.desktop /usr/share/applications/chromium-rk.desktop
 for sz in 48 64 128 256; do
@@ -268,6 +371,10 @@ matching the desktop file name so the GNOME dock groups the icon correctly.
 | Patch 0010 dry-run fails | it modifies code added by 0009; apply 0009 first |
 | HEVC black screen / unsupported (even with `--no-sandbox`) | patch 0017 in this repo (stateful HEVC gap) |
 | GPU process crashes after a 10-bit clip, then all HEVC fails | patch 0018 in this repo (rkmpp is 8-bit only) |
+| Widevine dead despite `enable_widevine=true` and a `WidevineCdm` dir/symlink | CDM code compiled out on linux/arm64; patch 0019 + `bundle_widevine_cdm=true` (see Widevine section) |
+| `chrome-sandbox` missing from the package | ninja output is `chrome_sandbox` (underscore) — the old package script silently skipped it; harmless on userns kernels |
+| WebGPU `requestAdapter()` null despite green `about:gpu` | backend forced to Null when Skia is on GL; launcher flags `--use-webgpu-adapter=opengles --force-webgpu-compat` |
+| gn warns `enable_nacl` has no effect | NaCl support is gone in 148; the arg was dropped from args.gn |
 
 ## Repository layout
 
@@ -276,7 +383,7 @@ args.gn                      # GN build arguments
 chromium-rk                  # launcher (Wayland/ANGLE/V4L2 flags)
 chromium-rk.desktop          # desktop entry (for the /opt/chromium-rk install)
 scripts/01-setup-toolchain.sh  # toolchain (LLVM 22/rust/gn/node/bindgen)
-scripts/02-prepare-source.sh   # tarball download + verify, patches, host tool swaps
+scripts/02-prepare-source.sh   # tarball download + verify, patches, Widevine CDM, host tool swaps
 scripts/03-build.sh            # gn gen + ninja
 scripts/04-package.sh          # package into a portable directory
 scripts/05-verify-hevc.sh      # automated HEVC hardware-decode check
@@ -284,6 +391,7 @@ patches/jeffycn/             # the 16 original JeffyCN/meta-rockchip patches (14
 patches/local/
   0017-Support-stateful-HEVC-decoding.patch   # stateful HEVC fix (3 files)
   0018-Disable-HEVC-Main10.patch              # keep 10-bit clips from killing the GPU process
+  0019-Allow-Widevine-CDM-on-Linux-arm64.patch # unlock the CDM loading path on arm64
   clang22-compat.patch                        # clang 22 compatibility changes
 ```
 

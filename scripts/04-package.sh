@@ -13,13 +13,23 @@ OUT=$SRC/out/Release
 
 mkdir -p "$DEST"
 "$TC/llvm/bin/llvm-strip" -o "$DEST/chrome" "$OUT/chrome"
-for f in chrome_crashpad_handler chrome-sandbox icudtl.dat resources.pak \
+for f in chrome_crashpad_handler icudtl.dat resources.pak \
          chrome_100_percent.pak chrome_200_percent.pak v8_context_snapshot.bin \
          libEGL.so libGLESv2.so libvk_swiftshader.so libvulkan.so.1 \
          vk_swiftshader_icd.json libqt5_shim.so libqt6_shim.so; do
-  [ -e "$OUT/$f" ] && cp "$OUT/$f" "$DEST/"
+  if [ -e "$OUT/$f" ]; then cp "$OUT/$f" "$DEST/"; fi
 done
 cp -r "$OUT/locales" "$DEST/"
+# The SUID sandbox helper: ninja names it chrome_sandbox, but chrome looks for
+# chrome-sandbox next to the binary. Only used as a fallback on kernels
+# without unprivileged user namespaces (the namespace sandbox needs no helper).
+if [ -e "$OUT/chrome_sandbox" ]; then
+  cp "$OUT/chrome_sandbox" "$DEST/chrome-sandbox"
+fi
+# Bundled Widevine CDM (present when bundle_widevine_cdm=true; see README)
+if [ -d "$OUT/WidevineCdm" ]; then
+  cp -rL "$OUT/WidevineCdm" "$DEST/"
+fi
 cp "$REPO/chromium-rk" "$DEST/" && chmod +x "$DEST/chromium-rk" "$DEST/chrome"
 cp "$REPO/chromium-rk.desktop" "$DEST/"
 mkdir -p "$DEST/icons"

@@ -25,11 +25,26 @@ for p in "$REPO"/patches/jeffycn/*.patch; do
   echo "== $p"; patch -p1 -N < "$p"
 done
 ###    Local fixes from this repo (0017 stateful HEVC, 0018 Main10,
-###    clang 22 compatibility)
+###    0019 Widevine on arm64, clang 22 compatibility)
 for p in "$REPO"/patches/local/0017-*.patch "$REPO"/patches/local/0018-*.patch \
+         "$REPO"/patches/local/0019-*.patch \
          "$REPO"/patches/local/clang22-compat.patch; do
   echo "== $p"; patch -p1 -N --fuzz=3 < "$p"
 done
+
+### 2b. Widevine CDM: args.gn sets bundle_widevine_cdm=true, which makes ninja
+###     copy the CDM from third_party/widevine/cdm/linux/arm64/ into
+###     out/Release/WidevineCdm/. Install the CDM first with widevine-installer
+###     (https://github.com/AsahiLinux/widevine-installer).
+if [ -e /var/lib/widevine/libwidevinecdm.so ]; then
+  mkdir -p third_party/widevine/cdm/linux/arm64
+  cp /var/lib/widevine/libwidevinecdm.so /var/lib/widevine/manifest.json \
+     third_party/widevine/cdm/linux/arm64/
+else
+  echo "WARNING: /var/lib/widevine/libwidevinecdm.so not found."
+  echo "         Run widevine-installer first, or remove bundle_widevine_cdm=true"
+  echo "         from args.gn -- otherwise the build will fail."
+fi
 
 ### 3. Debian sysroot (target libraries; no root needed)
 build/linux/sysroot_scripts/install-sysroot.py --arch=arm64

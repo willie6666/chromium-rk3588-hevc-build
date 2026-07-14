@@ -29,5 +29,10 @@ use_v4l2_codec = true
 use_v4lplugin = true
 use_vaapi = false
 
-# Misc
-enable_nacl = false
+# Widevine DRM. Requires patches/local/0019 (upstream compiles the whole CDM
+# loading path out on linux/arm64) and the CDM binary from widevine-installer:
+# 02-prepare-source.sh copies /var/lib/widevine/{libwidevinecdm.so,manifest.json}
+# into third_party/widevine/cdm/linux/arm64/ so ninja bundles it as
+# out/Release/WidevineCdm/. Remove both lines if you don't want DRM.
+enable_widevine = true
+bundle_widevine_cdm = true

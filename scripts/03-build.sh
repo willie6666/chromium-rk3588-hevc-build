@@ -21,5 +21,5 @@ gn gen out/Release
 
 # Do not use %P in NINJA_STATUS (ninja 1.11 does not support it)
 export NINJA_STATUS="[%f/%t] "
-ninja -C out/Release chrome
+ninja -C out/Release chrome chrome_sandbox
 ./out/Release/chrome --version
