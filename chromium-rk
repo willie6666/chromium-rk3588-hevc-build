@@ -14,6 +14,13 @@ FLAGS+=" --ozone-platform=wayland"
 FLAGS+=" --use-gl=angle --use-angle=gles-egl --use-cmd-decoder=passthrough"
 FLAGS+=" --ignore-gpu-blocklist"
 
+# WebGPU: the Mali blob has no Vulkan, and Chromium hard-disables WebGPU on
+# Linux when Skia runs on GL (backend forced to Null in webgpu_decoder_impl.cc),
+# so pages always got "No available adapters" despite about:gpu saying
+# "Hardware accelerated". Force Dawn's OpenGLES backend (ANGLE on Mali) in
+# compatibility mode instead — verified working (compute + render).
+FLAGS+=" --use-webgpu-adapter=opengles --force-webgpu-compat"
+
 # V4L2 (libv4l-rkmpp) hardware video decode/encode, incl. HEVC
 FLAGS+=" --enable-features=AcceleratedVideoEncoder,AcceleratedVideoDecoder,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL"
 
