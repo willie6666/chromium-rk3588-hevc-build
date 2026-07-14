@@ -1,0 +1,29 @@
+#!/bin/bash
+# Chromium 148.0.7778.263 with Rockchip V4L2/MPP HEVC hardware decode
+# Built from official tarball + JeffyCN/meta-rockchip patches (RK3588S / NanoPi M6)
+HERE="$(dirname "$(readlink -f "$0")")"
+
+FLAGS=""
+# Rockchip MPP dma-heap fallback (same as FriendlyElec /etc/chromium.org/03-nanopi6)
+if [ ! -c /dev/dma_heap/system-uncached ]; then
+    export mpp_dma_heap=0
+fi
+
+# GPU / display (mirror FriendlyElec settings; adjust ozone-platform to x11 if you use X11)
+FLAGS+=" --ozone-platform=wayland"
+FLAGS+=" --use-gl=angle --use-angle=gles-egl --use-cmd-decoder=passthrough"
+FLAGS+=" --ignore-gpu-blocklist"
+
+# V4L2 (libv4l-rkmpp) hardware video decode/encode, incl. HEVC
+FLAGS+=" --enable-features=AcceleratedVideoEncoder,AcceleratedVideoDecoder,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL"
+
+FLAGS+=" --no-default-browser-check --disable-pings --media-router=0"
+FLAGS+=" --enable-wayland-ime"
+# Match .desktop entry for correct dock icon grouping (X11 WM_CLASS / Wayland app_id)
+FLAGS+=" --class=chromium-rk --wayland-app-id=chromium-rk"
+
+# The GPU-process sandbox can block access to /dev/mpp_service.
+# If hardware decode does not kick in, uncomment the next line:
+# FLAGS+=" --no-sandbox"
+
+exec "$HERE/chrome" $FLAGS "$@"

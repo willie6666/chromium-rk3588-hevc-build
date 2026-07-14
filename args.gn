@@ -1,0 +1,33 @@
+# Chromium 148.0.7778.263 for NanoPi M6 (RK3588S) — Rockchip V4L2/MPP HEVC build
+# Toolchain (user-space, no root)
+clang_base_path = "/home/pi/storage/chromium/toolchain/llvm"
+clang_use_chrome_plugins = false
+clang_version = "22"
+rust_sysroot_absolute = "/home/pi/.rustup/toolchains/nightly-2026-02-28-aarch64-unknown-linux-gnu"
+rustc_version = "1.95.0-nightly-3a70d0349-20260227"
+rust_bindgen_root = "/home/pi/storage/chromium/toolchain/bindgen"
+
+# Build type
+is_debug = false
+is_official_build = true
+chrome_pgo_phase = 0
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+target_cpu = "arm64"
+use_sysroot = true
+is_component_build = false
+
+# Tolerate clang version skew (22.1.8 vs pinned 23-init)
+treat_warnings_as_errors = false
+fatal_linker_warnings = false
+
+# Codecs / Rockchip V4L2 hardware decode (HEVC)
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+use_v4l2_codec = true
+use_v4lplugin = true
+use_vaapi = false
+
+# Misc
+enable_nacl = false

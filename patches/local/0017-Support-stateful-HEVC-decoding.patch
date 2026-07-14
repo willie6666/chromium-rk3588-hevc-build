@@ -1,0 +1,37 @@
+Support stateful HEVC decoding (V4L2_PIX_FMT_HEVC, e.g. Rockchip libv4l-rkmpp).
+
+Apply after JeffyCN patches 0001-0016. See README for details.
+
+--- a/media/gpu/v4l2/v4l2_utils.cc
++++ b/media/gpu/v4l2/v4l2_utils.cc
+@@ -364,6 +364,8 @@
+         {V4L2_PIX_FMT_H264, V4L2_CID_MPEG_VIDEO_H264_PROFILE},
+         {V4L2_PIX_FMT_H264_SLICE, V4L2_CID_MPEG_VIDEO_H264_PROFILE},
+ #if BUILDFLAG(ENABLE_HEVC_PARSER_AND_HW_DECODER)
++        // Stateful HEVC (e.g. Rockchip MPP via libv4l-rkmpp).
++        {V4L2_PIX_FMT_HEVC, V4L2_CID_MPEG_VIDEO_HEVC_PROFILE},
+         {V4L2_PIX_FMT_HEVC_SLICE, V4L2_CID_MPEG_VIDEO_HEVC_PROFILE},
+ #endif  // BUILDFLAG(ENABLE_HEVC_PARSER_AND_HW_DECODER)
+         {V4L2_PIX_FMT_VP8, V4L2_CID_MPEG_VIDEO_VP8_PROFILE},
+--- a/media/gpu/v4l2/v4l2_vda_helpers.cc
++++ b/media/gpu/v4l2/v4l2_vda_helpers.cc
+@@ -154,6 +154,9 @@
+           v4l2_vda_helpers::H264InputBufferFragmentSplitter>();
+     case VideoCodec::kAV1:
+       // HACK: Use the default implementation for AV1.
++    case VideoCodec::kHEVC:
++      // HACK: Stateful HEVC (rkmpp) splits frames internally, use the
++      // default implementation like AV1.
+     case VideoCodec::kVP8:
+     case VideoCodec::kVP9:
+       // VP8/VP9 don't need any frame splitting, use the default implementation.
+--- a/media/gpu/v4l2/legacy/v4l2_video_decoder_backend_stateful.cc
++++ b/media/gpu/v4l2/legacy/v4l2_video_decoder_backend_stateful.cc
+@@ -754,6 +754,7 @@
+     const std::vector<uint32_t> kSupportedInputFourccs = {
+         V4L2_PIX_FMT_AV1,
+         V4L2_PIX_FMT_H264,
++        V4L2_PIX_FMT_HEVC,
+         V4L2_PIX_FMT_VP8,
+         V4L2_PIX_FMT_VP9,
+     };

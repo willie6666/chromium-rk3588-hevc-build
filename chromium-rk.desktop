@@ -1,0 +1,22 @@
+[Desktop Entry]
+Version=1.0
+Name=chromium-rk
+GenericName=Web Browser
+Comment=Chromium 148 with Rockchip MPP hardware video decoding
+Exec=/opt/chromium-rk/chromium-rk %U
+Terminal=false
+Type=Application
+Icon=chromium-rk
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;application/xml;application/rss+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
+StartupWMClass=chromium-rk
+Actions=new-window;new-private-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=/opt/chromium-rk/chromium-rk
+
+[Desktop Action new-private-window]
+Name=New Incognito Window
+Exec=/opt/chromium-rk/chromium-rk --incognito
