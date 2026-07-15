@@ -24,7 +24,7 @@ cd "chromium-$VER"
 for p in "$REPO"/patches/jeffycn/*.patch; do
   echo "== $p"; patch -p1 -N < "$p"
 done
-###    Local fixes from this repo (0017 stateful HEVC, 0018 Main10,
+###    Local fixes from this repo (0017 stateful HEVC, 0018 Main10/10bit,
 ###    0019 Widevine on arm64, clang 22 compatibility)
 for p in "$REPO"/patches/local/0017-*.patch "$REPO"/patches/local/0018-*.patch \
          "$REPO"/patches/local/0019-*.patch \

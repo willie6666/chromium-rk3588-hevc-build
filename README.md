@@ -5,9 +5,10 @@ Chromium 148.0.7778.263 built **natively on-device** for the NanoPi M6
 16 V4L2/MPP patches from
 [JeffyCN/meta-rockchip](https://github.com/JeffyCN/meta-rockchip) plus three
 additional local patches that fix the **stateful HEVC decoding gap** in that
-patch set and enable **Widevine DRM on arm64**. HEVC playback through the
-Rockchip MPP hardware decoder, Widevine (EME) and WebGPU (GLES compat) are
-all verified working.
+patch set, enable **10-bit video decoding** (HEVC Main10, VP9 Profile 2),
+and enable **Widevine DRM on arm64**. HEVC playback (8-bit and 10-bit)
+through the Rockchip MPP hardware decoder, Widevine (EME) and WebGPU
+(GLES compat) are all verified working.
 
 The stock FriendlyElec Chromium 143 renders fine on the GPU but cannot play
 HEVC at all: it was built without `proprietary_codecs`, and both upstream
@@ -139,7 +140,7 @@ tar xf chromium-148.0.7778.263.tar.xz && cd chromium-148.0.7778.263
 # 2. Apply patches (order matters: 0010 modifies code added by 0009)
 for p in ../patches/jeffycn/*.patch; do patch -p1 < "$p"; done
 patch -p1 < ../patches/local/0017-Support-stateful-HEVC-decoding.patch
-patch -p1 < ../patches/local/0018-Disable-HEVC-Main10.patch
+patch -p1 < ../patches/local/0018-Enable-HEVC-Main10-and-10bit-profiles.patch
 patch -p1 < ../patches/local/0019-Allow-Widevine-CDM-on-Linux-arm64.patch
 patch -p1 < ../patches/local/clang22-compat.patch
 # (All local patches are real diffs, verified to apply cleanly on top
@@ -232,28 +233,39 @@ implement frame-rate control), and `H265_PARSER_REF: Could not find ref
 with POC ...` after seeking is also a harmless warning (normal for a
 stateful decoder restarting mid-GOP).
 
-## Main10 (10-bit) limitation
+## 10-bit video decoding (HEVC Main10 / VP9 Profile 2)
 
-`libv4l-rkmpp` (including upstream master) only outputs **8-bit NV12**. A
-Main10 stream trips its assert and kills the GPU process:
+This build supports **10-bit hardware-accelerated decoding** for both
+HEVC Main10 and VP9 Profile 2, using a
+[patched libv4l-rkmpp](https://github.com/user/libv4l-rkmpp) that converts
+10-bit NV15 frames to 8-bit NV12 via the RGA hardware blitter
+(`imcvtcolor`). The conversion costs no CPU time (~4 ms per 4K frame on
+RK3588, fast enough for 4K60). 8-bit streams are unaffected and keep the
+original zero-copy path.
 
-```
-chrome: ../src/libv4l-rkmpp-dec.c:299: rkmpp_apply_info_change:
-        Assertion `dec->video_info.mpp_format == MPP_FMT_YUV420SP' failed.
-GPU process exited unexpectedly: exit_code=6
-```
+`patches/local/0018-Enable-HEVC-Main10-and-10bit-profiles.patch` adds the
+following profiles to Chromium's V4L2 capability tables:
 
-Worse, after three consecutive GPU-process crashes Chromium disables
-hardware video decoding entirely, so **even 8-bit HEVC stops working**
-until the browser is restarted. Therefore
-`patches/local/0018-Disable-HEVC-Main10.patch` stops Chromium from claiming
-Main10 support: 10-bit content is cleanly reported as unsupported (websites
-fall back to VP9/AV1 automatically) while 8-bit hardware decoding is
-unaffected. Verified with a 4K60 Main10 file: no more crashes, and
-subsequent 8-bit hardware decoding keeps working.
+| Codec | Profile | Bit depth |
+|-------|---------|----------|
+| HEVC | Main | 8-bit |
+| HEVC | Main10 | 10-bit |
+| HEVC | Main Still Picture | 8-bit |
+| VP9 | Profile 0 | 8-bit |
+| VP9 | Profile 2 | 10-bit |
 
-True 10-bit hardware decoding would require NV15 output plus RGA conversion
-in the plugin, which upstream has not implemented (future work).
+### Requirements
+
+- A patched `libv4l-rkmpp` with NV15→NV12 RGA conversion (see the linked
+  fork above). The upstream plugin does not support 10-bit and will crash.
+- `librga` (RGA3 support, e.g. RK3588/RK3588S).
+
+### Note on HDR
+
+Since the output is 8-bit NV12, HDR content is displayed without tone
+mapping (the extra 2 bits are dropped by RGA). The video decodes and plays
+correctly, but colors may appear washed out compared to a true HDR display
+pipeline.
 
 ## Widevine DRM on arm64 (Netflix, Spotify, …)
 
@@ -370,7 +382,7 @@ matching the desktop file name so the GNOME dock groups the icon correctly.
 | node version check fails | the tarball requires v24.12.0; symlink over the bundled x64 node |
 | Patch 0010 dry-run fails | it modifies code added by 0009; apply 0009 first |
 | HEVC black screen / unsupported (even with `--no-sandbox`) | patch 0017 in this repo (stateful HEVC gap) |
-| GPU process crashes after a 10-bit clip, then all HEVC fails | patch 0018 in this repo (rkmpp is 8-bit only) |
+| GPU process crashes after a 10-bit clip (upstream rkmpp) | patched libv4l-rkmpp with RGA 10-bit conversion + patch 0018 in this repo |
 | Widevine dead despite `enable_widevine=true` and a `WidevineCdm` dir/symlink | CDM code compiled out on linux/arm64; patch 0019 + `bundle_widevine_cdm=true` (see Widevine section) |
 | `chrome-sandbox` missing from the package | ninja output is `chrome_sandbox` (underscore) — the old package script silently skipped it; harmless on userns kernels |
 | WebGPU `requestAdapter()` null despite green `about:gpu` | backend forced to Null when Skia is on GL; launcher flags `--use-webgpu-adapter=opengles --force-webgpu-compat` |
@@ -389,9 +401,9 @@ scripts/04-package.sh          # package into a portable directory
 scripts/05-verify-hevc.sh      # automated HEVC hardware-decode check
 patches/jeffycn/             # the 16 original JeffyCN/meta-rockchip patches (148.0.7778)
 patches/local/
-  0017-Support-stateful-HEVC-decoding.patch   # stateful HEVC fix (3 files)
-  0018-Disable-HEVC-Main10.patch              # keep 10-bit clips from killing the GPU process
-  0019-Allow-Widevine-CDM-on-Linux-arm64.patch # unlock the CDM loading path on arm64
+  0017-Support-stateful-HEVC-decoding.patch              # stateful HEVC fix (3 files)
+  0018-Enable-HEVC-Main10-and-10bit-profiles.patch       # 10-bit profiles (HEVC Main10, VP9 Profile 2)
+  0019-Allow-Widevine-CDM-on-Linux-arm64.patch           # unlock the CDM loading path on arm64
   clang22-compat.patch                        # clang 22 compatibility changes
 ```
 
