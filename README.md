@@ -237,7 +237,7 @@ stateful decoder restarting mid-GOP).
 
 This build supports **10-bit hardware-accelerated decoding** for both
 HEVC Main10 and VP9 Profile 2, using a
-[patched libv4l-rkmpp](https://github.com/user/libv4l-rkmpp) that converts
+[patched libv4l-rkmpp](https://github.com/willie6666/libv4l-rkmpp) that converts
 10-bit NV15 frames to 8-bit NV12 via the RGA hardware blitter
 (`imcvtcolor`). The conversion costs no CPU time (~4 ms per 4K frame on
 RK3588, fast enough for 4K60). 8-bit streams are unaffected and keep the
